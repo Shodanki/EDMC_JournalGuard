@@ -62,7 +62,7 @@ class Prefs:
 
     def _folder_row(self, frame: Any, row: int, label: str, var: Any) -> int:
         nb.Label(frame, text=label).grid(row=row, column=0, sticky=tk.W, padx=PAD)
-        nb.Entry(frame, textvariable=var).grid(row=row, column=1, sticky=tk.EW)
+        nb.EntryMenu(frame, textvariable=var).grid(row=row, column=1, sticky=tk.EW)
         nb.Button(frame, text=tl("Choose..."), command=lambda: self._choose(var)).grid(row=row, column=2, padx=PAD)
         return row + 1
 

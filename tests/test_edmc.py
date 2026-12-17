@@ -42,6 +42,11 @@ class FakeConfig:
 
 CONFIG = FakeConfig()
 
+# the widgets EDMC 6.1.2's myNotebook really has (read from its library.zip, 17.12.2026);
+# there is no plain Entry - an entry field is EntryMenu
+NB_NAMES = ("Notebook", "ScrollableNotebook", "Frame", "Label", "EntryMenu", "Button", "Checkbutton",
+            "Radiobutton", "OptionMenu")
+
 
 def _stubs():
     """Stand-ins for EDMC's config and myNotebook (installed once)."""
@@ -52,7 +57,7 @@ def _stubs():
         cfg.appversion = lambda: "6.1.2"
         sys.modules["config"] = cfg
         nb = types.ModuleType("myNotebook")
-        for name in ("Frame", "Label", "Checkbutton", "Entry", "Button"):
+        for name in NB_NAMES:
             setattr(nb, name, type(name, (), {}))
         sys.modules["myNotebook"] = nb
 
@@ -377,6 +382,22 @@ class TestRules(unittest.TestCase):
         self.assertEqual(set(pairs) - used, set(), "German texts no longer used")
         for en, de in pairs.items():
             self.assertEqual(sorted(re.findall(r"\{\w+\}", en)), sorted(re.findall(r"\{\w+\}", de)), en)
+
+    def test_only_real_mynotebook_widgets(self):
+        """Settings use only widgets myNotebook has (nb.Entry broke the settings tab in EDMC 6.1.2)."""
+        for name in MODULES:
+            for node in ast.walk(self.tree(name)):
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "nb":
+                    self.assertIn(node.attr, NB_NAMES, name)
+
+    def test_translation_file_reads_cleanly_in_edmc(self):
+        """Every line is a pair or a one-line comment, as EDMC's l10n reads it (else: "Bad translation")."""
+        pair = re.compile(r'\s*"((?:[^"]|\")+)"\s*=\s*"((?:[^"]|\")+)"\s*;\s*$')
+        comment = re.compile(r"\s*/\*.*\*/\s*$")
+        with open(os.path.join(ROOT, "L10n", "de.strings"), encoding="utf-8") as fh:
+            for n, line in enumerate(fh, 1):
+                if line.strip():
+                    self.assertTrue(pair.match(line) or comment.match(line), "line %d: %s" % (n, line))
 
     def test_uithread_queues_before_bind(self):
         ran = []
