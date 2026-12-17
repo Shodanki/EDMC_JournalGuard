@@ -1,0 +1,31 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 Shodanki
+# Runs on every push and pull request: flake8 (with complexity 15) and the tests.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"     # the interpreter EDMC 6.x ships
+      - name: flake8
+        run: |
+          python -m pip install flake8
+          python -m flake8
+      - name: compile every module
+        run: python -m py_compile *.py
+      - name: tests
+        run: python -m unittest discover -s tests -t . -v
