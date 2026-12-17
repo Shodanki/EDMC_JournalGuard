@@ -195,7 +195,7 @@ class Guard:
             return []
         old = first_line(shadow)
         if parse_header(old) is None:
-            _remove(shadow)                     # not a copy from a file's start (deleted meanwhile): copy anew
+            self._rescue(shadow)                # not a copy from a file's start: keep it aside, copy anew
             self._copy()
             return []
         if old == self._header and _size(shadow) <= _size(path):
@@ -224,13 +224,16 @@ class Guard:
             self._copy()
             return
         os.makedirs(os.path.dirname(shadow), exist_ok=True)
-        with open(shadow, "ab") as out:
-            size = out.tell()
-            try:
+        size = _size(shadow)
+        try:
+            with open(shadow, "ab") as out:     # a buffered write may fail only when the file is closed
                 out.write(data[:end + 1])
+        except OSError:
+            try:
+                os.truncate(shadow, size)       # no half-written lines: the next poll writes them whole
             except OSError:
-                out.truncate(size)              # no half-written lines: the next poll writes them whole
-                return
+                pass
+            return
         self._offset += end + 1
 
     def _rescue(self, shadow: str) -> Optional[str]:

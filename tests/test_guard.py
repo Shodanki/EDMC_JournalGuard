@@ -175,9 +175,20 @@ class TestRewrite(GuardTest):
         _, inc = self.guard()
         self.assertEqual(inc, [])
         self.assertEqual(self.shadow(), self.old_session())
+        rescued = os.listdir(os.path.join(self.data, "rescued"))        # re-review 4: kept, not deleted
+        self.assertEqual(len(rescued), 1)
+        with open(os.path.join(self.data, "rescued", rescued[0]), "rb") as fh:
+            self.assertEqual(fh.read(), line("2026-12-12T16:00:00Z", "Scan"))
 
     def test_failed_write_leaves_no_partial_bytes(self):
         """Review 6: a write that fails half-way is cut back, so the next poll does not duplicate it."""
+        self.check_failed_write(at_close=False)
+
+    def test_failed_close_leaves_no_partial_bytes(self):
+        """Re-review 3: a buffered write fails only when the file is closed - cut back all the same."""
+        self.check_failed_write(at_close=True)
+
+    def check_failed_write(self, at_close):
         self.write(self.old_session())
         g, _ = self.guard()
         self.write(line("2026-12-12T16:10:00Z", "FSDJump"), mode="ab")
@@ -192,16 +203,13 @@ class TestRewrite(GuardTest):
 
             def __exit__(self, *a):
                 self.fh.close()
-
-            def tell(self):
-                return self.fh.tell()
-
-            def truncate(self, n):
-                return self.fh.truncate(n)
+                if at_close and a[0] is None:
+                    raise OSError("disk full")
 
             def write(self, data):
                 self.fh.write(data[:10])
-                raise OSError("disk full")
+                if not at_close:
+                    raise OSError("disk full")
 
         def fake_open(path, mode="r", *a, **kw):
             fh = real_open(path, mode, *a, **kw)
