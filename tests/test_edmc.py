@@ -98,6 +98,34 @@ class TestHooks(unittest.TestCase):
         self.assertEqual(load.plugin_start3(self.tmp), "Journal Guard")
         self.assertIsNone(load._s["worker"])
 
+    def test_settings_change_does_not_wait_on_the_main_thread(self):
+        """Audit E07: the old worker is stopped and joined off the main thread; the new one starts after it."""
+        class Slow:
+            stopped = threading.Event()
+
+            def stop(self, timeout=2.0):
+                time.sleep(0.6)
+                self.stopped.set()
+
+        class Tab:
+            def values(self):
+                return {"enabled": True, "journal_dir": CONFIG.get_str(settings.JOURNAL_DIR), "netlog": False,
+                        "netlog_dir": ""}
+
+        load._s["data"], load._s["stopped"] = os.path.join(self.tmp, "data"), False
+        old = Slow()
+        load._s["worker"], load._s["prefs"] = old, Tab()
+        t0 = time.monotonic()
+        load.prefs_changed("cmdr", False)
+        self.assertLess(time.monotonic() - t0, 0.3)
+        self.assertTrue(old.stopped.wait(3))
+        for _ in range(50):
+            if isinstance(load._s["worker"], worker.Worker):
+                break
+            time.sleep(0.05)
+        self.assertIsInstance(load._s["worker"], worker.Worker)
+        load._s["prefs"] = None
+
     def test_hook_errors_stay_inside(self):
         self.assertIsNone(load.prefs_changed("cmdr", False))       # no tab built: nothing to do, no exception
         load._s["prefs"] = object()                                 # broken state: logged, not raised

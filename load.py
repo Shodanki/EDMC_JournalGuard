@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import functools
 import os
+import threading
 import time
 import tkinter as tk
 from datetime import datetime, timezone
@@ -29,7 +30,8 @@ from .texts import tl
 from .version import VERSION
 
 NAME = "Journal Guard"
-_s: Dict[str, Any] = {"dir": None, "data": None, "worker": None, "label": None, "prefs": None}
+_s: Dict[str, Any] = {"dir": None, "data": None, "worker": None, "label": None, "prefs": None, "stopped": False}
+_lock = threading.Lock()          # one worker at a time: start, restart and stop take it
 
 
 def _safe(default: Any = None) -> Callable:
@@ -81,9 +83,8 @@ def _on_incident(inc: Dict[str, Any]) -> None:
     uithread.ui(lambda: _label(_incident_text(inc)))
 
 
-def _start_worker() -> None:
-    cur = settings.load()
-    if not cur["enabled"] or not cur["journal_dir"] or not os.path.isdir(cur["journal_dir"]):
+def _start_worker(cur: Dict[str, Any]) -> None:
+    if _s["stopped"] or not cur["enabled"] or not cur["journal_dir"] or not os.path.isdir(cur["journal_dir"]):
         return
     netlog_dir: Optional[str] = cur["netlog_dir"] if cur["netlog"] and cur["netlog_dir"] else None
     w = worker.Worker(cur["journal_dir"], _s["data"], {"journalguard": VERSION, "edmc": _edmc_version()},
@@ -105,7 +106,9 @@ def plugin_start3(plugin_dir: str) -> str:
     """EDMC start: note the folders and start the worker; returns at once with the plugin's name."""
     _s["dir"] = plugin_dir
     _s["data"] = os.path.join(plugin_dir, "data")
-    _start_worker()
+    _s["stopped"] = False
+    with _lock:
+        _start_worker(settings.load())
     return NAME
 
 
@@ -113,7 +116,9 @@ def plugin_start3(plugin_dir: str) -> str:
 def plugin_stop() -> None:
     """EDMC closes: stop the worker and wait for it (at most 2 s)."""
     uithread.unbind()
-    _stop_worker()
+    with _lock:
+        _s["stopped"] = True
+        _stop_worker()
 
 
 @_safe()
@@ -152,9 +157,19 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
     if _s["prefs"] is None:
         return
     settings.save(_s["prefs"].values())
-    _stop_worker()
-    _start_worker()
+    cur = settings.load()
     _label(_status_text())
+    threading.Thread(target=_restart, args=(cur,), name=worker.THREAD_PREFIX + "restart", daemon=True).start()
+
+
+def _restart(cur: Dict[str, Any]) -> None:
+    """Worker thread: stop and join the old worker, then start one with the new settings (never on Tk's thread)."""
+    try:
+        with _lock:
+            _stop_worker()
+            _start_worker(cur)
+    except Exception:
+        logger.exception("journal guard: restart failed")
 
 
 @_safe()
