@@ -55,8 +55,15 @@ class Worker:
         self._stop.set()
         t = self._thread
         if t is not None and t is not threading.current_thread():
-            t.join(timeout)
+            try:
+                t.join(timeout)
+            except RuntimeError:
+                pass                            # not started yet: _run sees the stop and returns at once
         return t is None or not t.is_alive()
+
+    def alive(self) -> bool:
+        """True while the thread runs."""
+        return self._thread is not None and self._thread.is_alive()
 
     def adopt(self, old: Any) -> None:
         """Take over an old worker's pending follow-ups and EDMC's last delivery (settings changed)."""
@@ -69,6 +76,8 @@ class Worker:
 
     # ---- the thread
     def _run(self) -> None:
+        if self._stop.is_set():
+            return                              # stopped before the thread ran: touch nothing
         try:
             self.handle(self.guard.start())
         except Exception:

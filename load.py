@@ -102,9 +102,10 @@ def _run_worker(w: Optional[worker.Worker]) -> None:
     plugin_stop sets ``stopped`` first and then stops ``_s["worker"]``; this assigns first and then
     checks ``stopped`` - so a worker started while EDMC closes is always stopped by one of the two.
     """
-    _s["worker"] = w
-    if w is None:
+    if w is None or _s["stopped"]:
+        _s["worker"] = None
         return
+    _s["worker"] = w
     w.start()
     logger.info("journal guard %s | watching %s%s", VERSION, w.guard.journal_dir,
                 " (with netLog)" if w.netlog_dir else "")
@@ -119,6 +120,9 @@ def plugin_start3(plugin_dir: str) -> str:
     _s["data"] = os.path.join(plugin_dir, "data")
     _s["stopped"] = False
     with _lock:
+        if _s["worker"] is not None and _s["worker"].alive():
+            logger.warning("journal guard: the earlier worker still runs - not starting a second one")
+            return NAME
         _run_worker(_new_worker(settings.load()))
     return NAME
 

@@ -200,13 +200,46 @@ class TestHooks(unittest.TestCase):
             load.plugin_stop()
             self.assertLess(time.monotonic() - t0, 0.5)
 
+    def test_restart_after_stop_starts_nothing(self):
+        """Re-review B1: EDMC closes while a restart waits for the old worker - no worker starts after that."""
+        class Old:
+            last_delivered, _pending = None, []
+
+            def stop(self, timeout=2.0):
+                load._s["stopped"] = True          # plugin_stop ran meanwhile
+                return True
+
+        load._s["data"], load._s["stopped"], load._s["worker"] = os.path.join(self.tmp, "data"), False, Old()
+        load._restart()
+        self.assertIsNone(load._s["worker"])
+        self.assertEqual(self.guards(), [])
+
+    def test_stopped_before_start_does_nothing(self):
+        """Re-review B1+B2: a worker stopped before its thread runs neither copies nor fails to stop."""
+        w = worker.Worker(self.jdir, os.path.join(self.tmp, "data"), {}, lambda inc: None)
+        w._thread = threading.Thread(target=lambda: None)
+        self.assertTrue(w.stop())                   # not started yet: no "cannot join" error
+        w.start()
+        w._thread.join(2)
+        self.assertFalse(w._thread.is_alive())
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
+
+    def test_start_keeps_a_live_worker(self):
+        """Re-review B3: plugin_start3 never starts a second guard beside one still running."""
+        load.plugin_start3(self.tmp)
+        w = load._s["worker"]
+        load._s["stopped"] = True                   # as if plugin_stop could not end it
+        load.plugin_start3(self.tmp)
+        self.assertIs(load._s["worker"], w)
+        self.assertEqual(len(self.guards()), 1)
+
     def test_worker_started_after_stop_is_stopped(self):
         """A restart that starts its worker just after plugin_stop stops that worker itself."""
         load._s["data"], load._s["stopped"] = os.path.join(self.tmp, "data"), True
         w = worker.Worker(self.jdir, load._s["data"], {}, lambda inc: None)
         load._run_worker(w)
-        self.assertFalse(w._thread.is_alive())
-        load._s["worker"] = None
+        self.assertIsNone(w._thread)                # never started
+        self.assertIsNone(load._s["worker"])
 
     def test_hook_errors_stay_inside(self):
         self.assertIsNone(load.prefs_changed("cmdr", False))       # no tab built: nothing to do, no exception

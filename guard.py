@@ -224,7 +224,10 @@ class Guard:
             self._copy()
             return
         os.makedirs(os.path.dirname(shadow), exist_ok=True)
-        size = _size(shadow)
+        try:
+            size = os.path.getsize(shadow) if os.path.exists(shadow) else 0
+        except OSError:
+            return                              # unknown size: a cut-back could empty the copy, so write later
         try:
             with open(shadow, "ab") as out:     # a buffered write may fail only when the file is closed
                 out.write(data[:end + 1])

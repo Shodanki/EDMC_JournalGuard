@@ -188,6 +188,26 @@ class TestRewrite(GuardTest):
         """Re-review 3: a buffered write fails only when the file is closed - cut back all the same."""
         self.check_failed_write(at_close=True)
 
+    def test_unreadable_size_writes_nothing(self):
+        """Re-review B4: if the copy's size cannot be read, nothing is written (a cut-back could empty it)."""
+        self.write(self.old_session())
+        g, _ = self.guard()
+        self.write(line("2026-12-12T16:10:00Z", "FSDJump"), mode="ab")
+        real = os.path.getsize
+
+        def broken(path):
+            if os.sep + "shadow" + os.sep in path:
+                raise OSError("busy")
+            return real(path)
+        guard.os.path.getsize = broken
+        try:
+            self.assertEqual(g.poll(), [])
+        finally:
+            guard.os.path.getsize = real
+        self.assertEqual(self.shadow(), self.old_session())
+        g.poll()
+        self.assertEqual(self.shadow(), self.old_session() + line("2026-12-12T16:10:00Z", "FSDJump"))
+
     def check_failed_write(self, at_close):
         self.write(self.old_session())
         g, _ = self.guard()
