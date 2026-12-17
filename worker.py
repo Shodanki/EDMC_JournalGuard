@@ -50,11 +50,18 @@ class Worker:
         self._thread = threading.Thread(target=self._run, name=THREAD_PREFIX + "guard", daemon=True)
         self._thread.start()
 
-    def stop(self, timeout: float = 2.0) -> None:
-        """Ask the thread to end and wait for it at most ``timeout`` seconds."""
+    def stop(self, timeout: float = 2.0) -> bool:
+        """Ask the thread to end and wait for it at most ``timeout`` seconds; True once it has ended."""
         self._stop.set()
-        if self._thread is not None and self._thread is not threading.current_thread():
-            self._thread.join(timeout)
+        t = self._thread
+        if t is not None and t is not threading.current_thread():
+            t.join(timeout)
+        return t is None or not t.is_alive()
+
+    def adopt(self, old: Any) -> None:
+        """Take over an old worker's pending follow-ups and EDMC's last delivery (settings changed)."""
+        self.last_delivered = old.last_delivered
+        self._pending = list(old._pending)
 
     def delivered(self, wall: float) -> None:
         """Main thread, from journal_entry: EDMC passed an event on now."""

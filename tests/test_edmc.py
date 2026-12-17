@@ -102,15 +102,19 @@ class TestHooks(unittest.TestCase):
         """Audit E07: the old worker is stopped and joined off the main thread; the new one starts after it."""
         class Slow:
             stopped = threading.Event()
+            last_delivered, _pending = 123.0, [(1.0, {"x": 1}, {})]
 
             def stop(self, timeout=2.0):
                 time.sleep(0.6)
                 self.stopped.set()
+                return True
+
+        tmp = self.tmp
 
         class Tab:
             def values(self):
                 return {"enabled": True, "journal_dir": CONFIG.get_str(settings.JOURNAL_DIR), "netlog": False,
-                        "netlog_dir": ""}
+                        "netlog_dir": tmp}
 
         load._s["data"], load._s["stopped"] = os.path.join(self.tmp, "data"), False
         old = Slow()
@@ -124,7 +128,40 @@ class TestHooks(unittest.TestCase):
                 break
             time.sleep(0.05)
         self.assertIsInstance(load._s["worker"], worker.Worker)
+        self.assertEqual(load._s["worker"].last_delivered, 123.0)         # review 4: carried over
+        self.assertEqual(load._s["worker"]._pending, [(1.0, {"x": 1}, {})])
         load._s["prefs"] = None
+
+    def tab(self):
+        class Tab:
+            def values(self):
+                return {"enabled": True, "journal_dir": CONFIG.get_str(settings.JOURNAL_DIR), "netlog": False,
+                        "netlog_dir": ""}
+        return Tab()
+
+    def test_unchanged_settings_keep_the_worker(self):
+        """Review 4: closing the settings without a change keeps the worker and its pending follow-up."""
+        load.plugin_start3(self.tmp)
+        w = load._s["worker"]
+        load._s["prefs"] = self.tab()
+        load.prefs_changed("cmdr", False)
+        time.sleep(0.2)
+        self.assertIs(load._s["worker"], w)
+        load._s["prefs"] = None
+
+    def test_no_second_guard_while_the_old_runs(self):
+        """Review 5: if the old worker does not end, no new one starts on the same copy."""
+        class Stuck:
+            last_delivered, _pending = None, []
+
+            def stop(self, timeout=2.0):
+                return False
+
+        load._s["data"], load._s["stopped"] = os.path.join(self.tmp, "data"), False
+        with self.assertLogs(level="WARNING"):
+            load._restart({"enabled": True, "journal_dir": self.jdir, "netlog": False, "netlog_dir": ""},
+                          Stuck())
+        self.assertIsNone(load._s["worker"])
 
     def test_hook_errors_stay_inside(self):
         self.assertIsNone(load.prefs_changed("cmdr", False))       # no tab built: nothing to do, no exception

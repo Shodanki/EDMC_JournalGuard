@@ -31,6 +31,7 @@ from .version import VERSION
 
 NAME = "Journal Guard"
 _s: Dict[str, Any] = {"dir": None, "data": None, "worker": None, "label": None, "prefs": None, "stopped": False}
+RESTART_WAIT_S = 30.0
 _lock = threading.Lock()          # one worker at a time: start, restart and stop take it
 
 
@@ -83,12 +84,14 @@ def _on_incident(inc: Dict[str, Any]) -> None:
     uithread.ui(lambda: _label(_incident_text(inc)))
 
 
-def _start_worker(cur: Dict[str, Any]) -> None:
+def _start_worker(cur: Dict[str, Any], old: Any = None) -> None:
     if _s["stopped"] or not cur["enabled"] or not cur["journal_dir"] or not os.path.isdir(cur["journal_dir"]):
         return
     netlog_dir: Optional[str] = cur["netlog_dir"] if cur["netlog"] and cur["netlog_dir"] else None
     w = worker.Worker(cur["journal_dir"], _s["data"], {"journalguard": VERSION, "edmc": _edmc_version()},
                       _on_incident, netlog_dir=netlog_dir)
+    if old is not None:
+        w.adopt(old)
     w.start()
     _s["worker"] = w
     logger.info("journal guard %s | watching %s%s", VERSION, cur["journal_dir"],
@@ -156,18 +159,30 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
     """Settings closed: store them and restart the worker with them."""
     if _s["prefs"] is None:
         return
+    before = settings.load()
     settings.save(_s["prefs"].values())
     cur = settings.load()
     _label(_status_text())
-    threading.Thread(target=_restart, args=(cur,), name=worker.THREAD_PREFIX + "restart", daemon=True).start()
+    if cur == before and _s["worker"] is not None:
+        return                                  # nothing changed: keep the worker and its pending follow-ups
+    old = _s["worker"]
+    threading.Thread(target=_restart, args=(cur, old), name=worker.THREAD_PREFIX + "restart", daemon=True).start()
 
 
-def _restart(cur: Dict[str, Any]) -> None:
-    """Worker thread: stop and join the old worker, then start one with the new settings (never on Tk's thread)."""
+def _restart(cur: Dict[str, Any], old: Any) -> None:
+    """Worker thread: stop and join the old worker, then start one with the new settings (never on Tk's thread).
+
+    The new worker takes over the old one's pending follow-ups. If the old thread does not end within
+    RESTART_WAIT_S, none is started: two guards must never write one copy.
+    """
     try:
         with _lock:
-            _stop_worker()
-            _start_worker(cur)
+            if old is not None and _s["worker"] is old:
+                _s["worker"] = None
+            if old is not None and not old.stop(RESTART_WAIT_S):
+                logger.warning("journal guard: the old worker did not end - restart EDMC to apply the settings")
+                return
+            _start_worker(cur, old)
     except Exception:
         logger.exception("journal guard: restart failed")
 
