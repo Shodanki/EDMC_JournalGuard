@@ -40,6 +40,7 @@ class Worker:
         self.guard = guard.Guard(journal_dir, data_dir, now=now)
         self.last_delivered: Optional[float] = None     # wall time of EDMC's last journal_entry call
         self._pending: List[Tuple[float, Dict[str, Any], Dict[str, Any]]] = []
+        self._last_error: Optional[str] = None           # the same failure is logged once, not every 2 s
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
@@ -73,8 +74,12 @@ class Worker:
         try:
             self.handle(self.guard.poll())
             self.follow_up()
-        except Exception:
-            logger.exception("journal guard: poll failed")
+            self._last_error = None
+        except Exception as e:
+            key = "%s: %s" % (type(e).__name__, e)
+            if key != self._last_error:
+                logger.exception("journal guard: poll failed (logged once until it changes)")
+            self._last_error = key
 
     def handle(self, incidents: List[Dict[str, Any]]) -> None:
         """Report each incident: files, a WARNING in the log, the main-window line, a follow-up later."""

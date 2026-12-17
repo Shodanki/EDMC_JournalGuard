@@ -194,6 +194,10 @@ class Guard:
             self._copy()
             return []
         old = first_line(shadow)
+        if parse_header(old) is None:
+            _remove(shadow)                     # not a copy from a file's start (deleted meanwhile): copy anew
+            self._copy()
+            return []
         if old == self._header and _size(shadow) <= _size(path):
             self._offset = _size(shadow)        # the copy is a prefix of the file: go on from its end
             self._copy()
@@ -214,8 +218,19 @@ class Guard:
         end = data.rfind(b"\n")
         if end < 0:
             return
-        with open(self._shadow(self.current), "ab") as out:
-            out.write(data[:end + 1])
+        shadow = self._shadow(self.current)
+        if not os.path.exists(shadow) and self._offset:
+            self._offset = 0                    # the copy was deleted: build it again from the file's start
+            self._copy()
+            return
+        os.makedirs(os.path.dirname(shadow), exist_ok=True)
+        with open(shadow, "ab") as out:
+            size = out.tell()
+            try:
+                out.write(data[:end + 1])
+            except OSError:
+                out.truncate(size)              # no half-written lines: the next poll writes them whole
+                return
         self._offset += end + 1
 
     def _rescue(self, shadow: str) -> Optional[str]:
@@ -224,6 +239,7 @@ class Guard:
             return None
         stamp = datetime.fromtimestamp(self.now(), timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         base = os.path.join(self.data_dir, "rescued", "%s.before-%s" % (os.path.basename(shadow)[:-4], stamp))
+        os.makedirs(os.path.dirname(base), exist_ok=True)
         target, n = base + ".log", 1
         while os.path.exists(target):
             n += 1

@@ -176,6 +176,18 @@ class TestWorker(unittest.TestCase):
     def test_edmc_delivers(self):
         self.assertIs(self.run_rewrite(True)["edmc_delivered_after"], True)
 
+    def test_same_failure_logged_once(self):
+        """Review 2: a poll that keeps failing writes one traceback, not one every 2 s."""
+        w = worker.Worker(self.jdir, self.data, {}, lambda inc: None)
+
+        def boom():
+            raise FileNotFoundError("gone")
+        w.guard.poll = boom
+        with self.assertLogs(level="ERROR") as logs:
+            for _ in range(5):
+                w.step()
+        self.assertEqual(len(logs.records), 1)
+
     def test_scan_report(self):
         found, files, path = worker.run_scan(self.jdir, self.data)
         self.assertEqual((found, files), (0, 0))

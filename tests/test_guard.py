@@ -153,6 +153,69 @@ class TestRewrite(GuardTest):
         self.assertNotEqual(a, b)
         self.assertTrue(os.path.exists(a) and os.path.exists(b))
 
+    def test_shadow_deleted_while_running(self):
+        """Review 1+2: a deleted copy (or data folder) is rebuilt from the file's start - no false incident later."""
+        self.write(self.old_session())
+        g, _ = self.guard()
+        shutil.rmtree(self.data)
+        self.write(line("2026-12-12T16:10:00Z", "FSDJump"), mode="ab")
+        self.assertEqual(g.poll(), [])
+        whole = self.old_session() + line("2026-12-12T16:10:00Z", "FSDJump")
+        self.assertEqual(self.shadow(), whole)
+        _, inc = self.guard()
+        self.assertEqual(inc, [])
+        self.assertEqual(self.shadow(), whole)
+
+    def test_broken_copy_at_start_is_no_incident(self):
+        """Review 1: a copy that does not start with a Fileheader is not a rewrite; it is copied again."""
+        self.write(self.old_session())
+        os.makedirs(os.path.join(self.data, "shadow"))
+        with open(os.path.join(self.data, "shadow", NAME), "wb") as fh:
+            fh.write(line("2026-12-12T16:00:00Z", "Scan"))
+        _, inc = self.guard()
+        self.assertEqual(inc, [])
+        self.assertEqual(self.shadow(), self.old_session())
+
+    def test_failed_write_leaves_no_partial_bytes(self):
+        """Review 6: a write that fails half-way is cut back, so the next poll does not duplicate it."""
+        self.write(self.old_session())
+        g, _ = self.guard()
+        self.write(line("2026-12-12T16:10:00Z", "FSDJump"), mode="ab")
+        real_open = open
+
+        class Half:
+            def __init__(self, fh):
+                self.fh = fh
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                self.fh.close()
+
+            def tell(self):
+                return self.fh.tell()
+
+            def truncate(self, n):
+                return self.fh.truncate(n)
+
+            def write(self, data):
+                self.fh.write(data[:10])
+                raise OSError("disk full")
+
+        def fake_open(path, mode="r", *a, **kw):
+            fh = real_open(path, mode, *a, **kw)
+            return Half(fh) if mode == "ab" else fh
+
+        guard.open = fake_open
+        try:
+            self.assertEqual(g.poll(), [])
+        finally:
+            del guard.open
+        self.assertEqual(self.shadow(), self.old_session())
+        g.poll()
+        self.assertEqual(self.shadow(), self.old_session() + line("2026-12-12T16:10:00Z", "FSDJump"))
+
 
 class TestStart(GuardTest):
     """EDMC started again: continue or report what happened while it was closed."""
