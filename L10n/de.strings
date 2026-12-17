@@ -1,0 +1,25 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+   License, v. 2.0. If a copy of the MPL was not distributed with this
+   file, You can obtain one at https://mozilla.org/MPL/2.0/.
+   SPDX-License-Identifier: MPL-2.0
+   Copyright (c) 2026 Shodanki */
+
+/* Journal Guard - German texts (EDMC localisation, macOS .strings format, UTF-8) */
+
+"Keep a running copy of the journal and report rewrites" = "Laufende Kopie des Journals führen und Neuschreiben melden";
+"Journal folder:" = "Journal-Ordner:";
+"Add the game's connection log (netLog) to reports - addresses and IDs are removed" = "Verbindungslog des Spiels (netLog) in die Berichte aufnehmen – Adressen und IDs werden entfernt";
+"netLog folder (the game's Logs folder):" = "netLog-Ordner (der Logs-Ordner des Spiels):";
+"Check my journals now" = "Meine Journals jetzt prüfen";
+"Open data folder" = "Datenordner öffnen";
+"Choose..." = "Wählen …";
+"Checking the journals ..." = "Prüfe die Journals …";
+"Rewrites recorded: none" = "Aufgezeichnete Neuschreibungen: keine";
+"Rewrites recorded: {n}, the last: {name}" = "Aufgezeichnete Neuschreibungen: {n}, zuletzt: {name}";
+"Journal Guard: off" = "Journal Guard: aus";
+"Journal Guard: journal folder not found - see the settings" = "Journal Guard: Journal-Ordner nicht gefunden – siehe Einstellungen";
+"Journal Guard: watching the journal" = "Journal Guard: überwacht das Journal";
+"Journal rewritten {time} UTC - {n} events rescued" = "Journal neu geschrieben {time} UTC – {n} Events gerettet";
+"Journal rewritten {time} UTC - nothing to rescue" = "Journal neu geschrieben {time} UTC – nichts zu retten";
+"The check failed - see the EDMC log" = "Die Prüfung ist fehlgeschlagen – siehe EDMC-Log";
+"{found} of {files} journal files were rewritten - report: {path}" = "{found} von {files} Journal-Dateien wurden neu geschrieben – Bericht: {path}";

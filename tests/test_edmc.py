@@ -1,0 +1,236 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 Shodanki
+"""The EDMC layer with stand-ins for EDMC's modules: hooks, worker, threads, settings, texts."""
+
+import ast
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import types
+import unittest
+
+from tests import ROOT
+
+
+class FakeConfig:
+    """EDMC's config: get_int / get_str with default=, set, shutting_down as a property."""
+
+    def __init__(self):
+        self.values = {}
+
+    def get_int(self, key, default=0):
+        return self.values.get(key, default)
+
+    def get_str(self, key, default=None):
+        return self.values.get(key, default)
+
+    def set(self, key, value):
+        self.values[key] = value
+
+    @property
+    def shutting_down(self):
+        return False
+
+
+CONFIG = FakeConfig()
+
+
+def _stubs():
+    """Stand-ins for EDMC's config and myNotebook (installed once)."""
+    if "myNotebook" not in sys.modules:
+        cfg = types.ModuleType("config")
+        cfg.config = CONFIG
+        cfg.appname = "EDMarketConnector"
+        cfg.appversion = lambda: "6.1.2"
+        sys.modules["config"] = cfg
+        nb = types.ModuleType("myNotebook")
+        for name in ("Frame", "Label", "Checkbutton", "Entry", "Button"):
+            setattr(nb, name, type(name, (), {}))
+        sys.modules["myNotebook"] = nb
+
+
+_stubs()
+from JournalGuard import load, settings, uithread, worker  # noqa: E402
+
+MODULES = sorted(n for n in os.listdir(ROOT) if n.endswith(".py"))
+OFF_MAIN = ("guard.py", "worker.py", "report.py", "netlog.py", "status.py", "scan.py", "settings.py", "log.py")
+
+
+def header(ts):
+    """A Fileheader line."""
+    return (json.dumps({"timestamp": ts, "event": "Fileheader", "part": 1, "gameversion": "4.5.0.0"}) + "\n").encode()
+
+
+class TestHooks(unittest.TestCase):
+    """plugin_start3 / journal_entry / plugin_stop with a temp journal folder."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.jdir = os.path.join(self.tmp, "journal")
+        os.makedirs(self.jdir)
+        CONFIG.values.clear()
+        CONFIG.set(settings.JOURNAL_DIR, self.jdir)
+
+    def tearDown(self):
+        load.plugin_stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_start_and_stop(self):
+        self.assertEqual(load.plugin_start3(self.tmp), "Journal Guard")
+        w = load._s["worker"]
+        self.assertIsNotNone(w)
+        load.journal_entry("cmdr", False, "Sol", None, {"event": "Music"}, {})
+        self.assertIsNotNone(w.last_delivered)
+        load.plugin_stop()
+        self.assertFalse(any(t.name.startswith(worker.THREAD_PREFIX) and t.is_alive()
+                             for t in threading.enumerate()))
+
+    def test_off_starts_nothing(self):
+        CONFIG.set(settings.ENABLED, 0)
+        self.assertEqual(load.plugin_start3(self.tmp), "Journal Guard")
+        self.assertIsNone(load._s["worker"])
+
+    def test_hook_errors_stay_inside(self):
+        self.assertIsNone(load.prefs_changed("cmdr", False))       # no tab built: nothing to do, no exception
+        load._s["prefs"] = object()                                 # broken state: logged, not raised
+        with self.assertLogs(level="ERROR"):
+            self.assertIsNone(load.prefs_changed("cmdr", False))
+        load._s["prefs"] = None
+
+
+class TestWorker(unittest.TestCase):
+    """A rewrite through the worker: report, main-window callback, follow-up."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.jdir = os.path.join(self.tmp, "journal")
+        self.data = os.path.join(self.tmp, "data")
+        os.makedirs(self.jdir)
+        self.path = os.path.join(self.jdir, "Journal.2026-12-12T163954.01.log")
+        self.t = [time.time()]
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_rewrite(self, deliver_after):
+        with open(self.path, "wb") as fh:
+            fh.write(header("2026-12-12T15:39:54Z") + b'{"timestamp":"2026-12-12T15:40:00Z","event":"LoadGame"}\n')
+        seen = []
+        w = worker.Worker(self.jdir, self.data, {"journalguard": "0.1.0", "edmc": "6.1.2"}, seen.append,
+                          now=lambda: self.t[0])
+        w.handle(w.guard.start())
+        with open(self.path, "wb") as fh:
+            fh.write(header("2026-12-12T18:43:40Z"))
+        w.step()
+        self.assertEqual(len(seen), 1)
+        if deliver_after:
+            w.delivered(self.t[0] + 5)
+        self.t[0] += worker.FOLLOW_UP_S + 1
+        w.step()
+        files = sorted(os.listdir(os.path.join(self.data, "incidents")))
+        self.assertEqual(len(files), 2)
+        with open(os.path.join(self.data, "incidents", files[0]), encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_edmc_stalled(self):
+        rec = self.run_rewrite(False)
+        self.assertIs(rec["edmc_delivered_after"], False)
+        self.assertEqual(rec["lost_events"], 2)
+
+    def test_edmc_delivers(self):
+        self.assertIs(self.run_rewrite(True)["edmc_delivered_after"], True)
+
+    def test_scan_report(self):
+        found, files, path = worker.run_scan(self.jdir, self.data)
+        self.assertEqual((found, files), (0, 0))
+        self.assertTrue(os.path.exists(path))
+
+
+class TestRules(unittest.TestCase):
+    """EDMC's rules, checked in the code."""
+
+    def src(self, name):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
+            return fh.read()
+
+    def tree(self, name):
+        return ast.parse(self.src(name))
+
+    def test_no_tk_off_the_main_thread(self):
+        """Modules a worker runs touch no Tk: no tkinter, no myNotebook, no after() or event_generate."""
+        for name in OFF_MAIN:
+            for node in ast.walk(self.tree(name)):
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    mods = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
+                    for m in mods:
+                        self.assertNotIn(m.split(".")[0], ("tkinter", "myNotebook", "theme"), name)
+                if isinstance(node, ast.Attribute):
+                    self.assertNotIn(node.attr, ("after", "event_generate", "after_idle"), name)
+
+    def test_event_generate_only_in_uithread(self):
+        for name in MODULES:
+            if name == "uithread.py":
+                continue
+            self.assertNotIn("event_generate", self.src(name), name)
+        self.assertIn('event_generate(EVENT, when="tail")', self.src("uithread.py"))
+
+    def test_only_own_config_keys(self):
+        """Every config key the plugin reads or writes starts with journalguard_."""
+        for key in settings.KEYS:
+            self.assertTrue(key.startswith("journalguard_"), key)
+        for name in MODULES:
+            for node in ast.walk(self.tree(name)):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and \
+                        node.func.attr in ("get_int", "get_str", "get_bool", "get_list", "set", "delete") and \
+                        isinstance(node.func.value, ast.Name) and node.func.value.id == "config":
+                    arg = node.args[0]
+                    ok = isinstance(arg, ast.Name) and arg.id in ("ENABLED", "JOURNAL_DIR", "NETLOG", "NETLOG_DIR")
+                    self.assertTrue(ok, "%s: config key" % name)
+
+    def test_documented_edmc_imports_only(self):
+        allowed = {"config", "myNotebook", "l10n", "theme", "plug"}
+        edmc_core = {"config", "myNotebook", "l10n", "theme", "plug", "monitor", "companion", "prefs", "EDMCLogging",
+                     "edmc_data", "timeout_session", "ttkHyperlinkLabel", "killswitch", "protocol", "dashboard"}
+        for name in MODULES:
+            for node in ast.walk(self.tree(name)):
+                if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in edmc_core:
+                    self.assertIn(node.module, allowed, name)
+                if isinstance(node, ast.Import):
+                    for a in node.names:
+                        if a.name in edmc_core:
+                            self.assertIn(a.name, allowed, name)
+
+    def test_every_text_is_translated(self):
+        with open(os.path.join(ROOT, "L10n", "de.strings"), encoding="utf-8") as fh:
+            pairs = dict(re.findall(r'^"((?:[^"\\]|\\.)*)" = "((?:[^"\\]|\\.)*)";$', fh.read(), re.M))
+        used = set()
+        for name in MODULES:
+            for node in ast.walk(self.tree(name)):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tl":
+                    self.assertIsInstance(node.args[0], ast.Constant, name)
+                    used.add(node.args[0].value)
+        self.assertTrue(used)
+        self.assertEqual(used - set(pairs), set(), "texts without German")
+        self.assertEqual(set(pairs) - used, set(), "German texts no longer used")
+        for en, de in pairs.items():
+            self.assertEqual(sorted(re.findall(r"\{\w+\}", en)), sorted(re.findall(r"\{\w+\}", de)), en)
+
+    def test_uithread_queues_before_bind(self):
+        ran = []
+        uithread.unbind()
+        uithread.ui(lambda: ran.append(1))
+        self.assertEqual(ran, [])
+        uithread.drain()
+        self.assertEqual(ran, [1])
+
+
+if __name__ == "__main__":
+    unittest.main()
