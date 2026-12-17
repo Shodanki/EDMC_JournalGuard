@@ -150,18 +150,63 @@ class TestHooks(unittest.TestCase):
         load._s["prefs"] = None
 
     def test_no_second_guard_while_the_old_runs(self):
-        """Review 5: if the old worker does not end, no new one starts on the same copy."""
+        """Review 5 + re-review 2: a worker that does not end stays the worker - no second one, now or later."""
         class Stuck:
             last_delivered, _pending = None, []
 
             def stop(self, timeout=2.0):
                 return False
 
-        load._s["data"], load._s["stopped"] = os.path.join(self.tmp, "data"), False
-        with self.assertLogs(level="WARNING"):
-            load._restart({"enabled": True, "journal_dir": self.jdir, "netlog": False, "netlog_dir": ""},
-                          Stuck())
-        self.assertIsNone(load._s["worker"])
+        stuck = Stuck()
+        load._s["data"], load._s["stopped"], load._s["worker"] = os.path.join(self.tmp, "data"), False, stuck
+        for _ in range(2):
+            with self.assertLogs(level="WARNING"):
+                load._restart()
+            self.assertIs(load._s["worker"], stuck)
+        load._s["worker"] = None
+
+    def guards(self):
+        return [t for t in threading.enumerate() if t.name == worker.THREAD_PREFIX + "guard" and t.is_alive()]
+
+    def test_quick_changes_leave_one_guard(self):
+        """Re-review 1: two settings changes in a row end with one guard, on the newest settings."""
+        load.plugin_start3(self.tmp)
+        tmp = self.tmp
+
+        class Tab:
+            def __init__(self, sub):
+                self.sub = sub
+
+            def values(self):
+                return {"enabled": True, "journal_dir": CONFIG.get_str(settings.JOURNAL_DIR), "netlog": True,
+                        "netlog_dir": os.path.join(tmp, self.sub)}
+
+        for sub in ("a", "b", "c"):
+            load._s["prefs"] = Tab(sub)
+            load.prefs_changed("cmdr", False)
+        for t in threading.enumerate():
+            if t.name == worker.THREAD_PREFIX + "restart":
+                t.join(10)
+        self.assertEqual(len(self.guards()), 1)
+        self.assertEqual(load._s["worker"].netlog_dir, os.path.join(tmp, "c"))
+        load._s["prefs"] = None
+        load.plugin_stop()
+        self.assertEqual(self.guards(), [])
+
+    def test_stop_does_not_wait_for_a_restart(self):
+        """Re-review 5: plugin_stop does not wait for the lock a restart holds."""
+        with load._lock:
+            t0 = time.monotonic()
+            load.plugin_stop()
+            self.assertLess(time.monotonic() - t0, 0.5)
+
+    def test_worker_started_after_stop_is_stopped(self):
+        """A restart that starts its worker just after plugin_stop stops that worker itself."""
+        load._s["data"], load._s["stopped"] = os.path.join(self.tmp, "data"), True
+        w = worker.Worker(self.jdir, load._s["data"], {}, lambda inc: None)
+        load._run_worker(w)
+        self.assertFalse(w._thread.is_alive())
+        load._s["worker"] = None
 
     def test_hook_errors_stay_inside(self):
         self.assertIsNone(load.prefs_changed("cmdr", False))       # no tab built: nothing to do, no exception

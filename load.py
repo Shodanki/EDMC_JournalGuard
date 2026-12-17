@@ -84,23 +84,31 @@ def _on_incident(inc: Dict[str, Any]) -> None:
     uithread.ui(lambda: _label(_incident_text(inc)))
 
 
-def _start_worker(cur: Dict[str, Any], old: Any = None) -> None:
-    if _s["stopped"] or not cur["enabled"] or not cur["journal_dir"] or not os.path.isdir(cur["journal_dir"]):
-        return
+def _new_worker(cur: Dict[str, Any], old: Any = None) -> Optional[worker.Worker]:
+    """A worker for these settings (not started), taking over the old one's follow-ups; None if off."""
+    if not cur["enabled"] or not cur["journal_dir"] or not os.path.isdir(cur["journal_dir"]):
+        return None
     netlog_dir: Optional[str] = cur["netlog_dir"] if cur["netlog"] and cur["netlog_dir"] else None
     w = worker.Worker(cur["journal_dir"], _s["data"], {"journalguard": VERSION, "edmc": _edmc_version()},
                       _on_incident, netlog_dir=netlog_dir)
     if old is not None:
         w.adopt(old)
-    w.start()
+    return w
+
+
+def _run_worker(w: Optional[worker.Worker]) -> None:
+    """Make ``w`` the worker and start it. Caller holds _lock.
+
+    plugin_stop sets ``stopped`` first and then stops ``_s["worker"]``; this assigns first and then
+    checks ``stopped`` - so a worker started while EDMC closes is always stopped by one of the two.
+    """
     _s["worker"] = w
-    logger.info("journal guard %s | watching %s%s", VERSION, cur["journal_dir"],
-                " (with netLog)" if netlog_dir else "")
-
-
-def _stop_worker() -> None:
-    w, _s["worker"] = _s["worker"], None
-    if w is not None:
+    if w is None:
+        return
+    w.start()
+    logger.info("journal guard %s | watching %s%s", VERSION, w.guard.journal_dir,
+                " (with netLog)" if w.netlog_dir else "")
+    if _s["stopped"]:
         w.stop()
 
 
@@ -111,17 +119,18 @@ def plugin_start3(plugin_dir: str) -> str:
     _s["data"] = os.path.join(plugin_dir, "data")
     _s["stopped"] = False
     with _lock:
-        _start_worker(settings.load())
+        _run_worker(_new_worker(settings.load()))
     return NAME
 
 
 @_safe()
 def plugin_stop() -> None:
-    """EDMC closes: stop the worker and wait for it (at most 2 s)."""
+    """EDMC closes: stop the worker and wait for it (at most 2 s). Takes no lock - see _run_worker."""
     uithread.unbind()
-    with _lock:
-        _s["stopped"] = True
-        _stop_worker()
+    _s["stopped"] = True
+    w = _s["worker"]
+    if w is not None:
+        w.stop()
 
 
 @_safe()
@@ -165,24 +174,26 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
     _label(_status_text())
     if cur == before and _s["worker"] is not None:
         return                                  # nothing changed: keep the worker and its pending follow-ups
-    old = _s["worker"]
-    threading.Thread(target=_restart, args=(cur, old), name=worker.THREAD_PREFIX + "restart", daemon=True).start()
+    threading.Thread(target=_restart, name=worker.THREAD_PREFIX + "restart", daemon=True).start()
 
 
-def _restart(cur: Dict[str, Any], old: Any) -> None:
-    """Worker thread: stop and join the old worker, then start one with the new settings (never on Tk's thread).
+def _restart() -> None:
+    """Worker thread: stop the running worker, then start one with the settings as they are now.
 
-    The new worker takes over the old one's pending follow-ups. If the old thread does not end within
-    RESTART_WAIT_S, none is started: two guards must never write one copy.
+    Everything happens under _lock with what is current at that moment, so restarts in quick
+    succession end with one worker on the newest settings. A worker that does not end within
+    RESTART_WAIT_S stays the worker and nothing new starts: two guards never write one copy.
     """
     try:
         with _lock:
-            if old is not None and _s["worker"] is old:
-                _s["worker"] = None
+            if _s["stopped"]:
+                return
+            cur = settings.load()
+            old = _s["worker"]
             if old is not None and not old.stop(RESTART_WAIT_S):
                 logger.warning("journal guard: the old worker did not end - restart EDMC to apply the settings")
                 return
-            _start_worker(cur, old)
+            _run_worker(_new_worker(cur, old))
     except Exception:
         logger.exception("journal guard: restart failed")
 
