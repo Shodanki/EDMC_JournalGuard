@@ -83,6 +83,23 @@ class TestRepo(unittest.TestCase):
                 if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and not node.name.startswith("_"):
                     self.assertTrue(ast.get_docstring(node), "%s: %s" % (path, node.name))
 
+    def test_docs(self):
+        """README and CONTRIBUTING links to local files exist; README names every setting; CHANGELOG has the version."""
+        for doc in ("README.md", "CONTRIBUTING.md"):
+            text = read(os.path.join(ROOT, doc))
+            for target in re.findall(r"\]\(([^)#:]+)\)", text):
+                self.assertTrue(os.path.exists(os.path.join(ROOT, target)), "%s links %s" % (doc, target))
+        readme = read(os.path.join(ROOT, "README.md"))
+        for setting in ("Keep a running copy of the journal and report rewrites", "Journal folder",
+                        "Add the game's connection log (netLog) to reports", "netLog folder",
+                        "Check my journals now", "Open data folder"):
+            self.assertIn(setting, readme)
+        version = re.search(r'VERSION = "([^"]+)"', read(os.path.join(ROOT, "version.py"))).group(1)
+        self.assertIn("## %s" % version, read(os.path.join(ROOT, "CHANGELOG.md")))
+        for name in sorted(n for n in os.listdir(ROOT) if n.endswith(".py")):
+            if name != "__init__.py":
+                self.assertIn("`%s`" % name, readme, "README files table: %s" % name)
+
 
 if __name__ == "__main__":
     unittest.main()
