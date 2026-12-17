@@ -95,3 +95,4 @@ Every **second release** (the first one too) is audited before its release commi
 
 | Version | Date | PLUGINS.md (last commit) | EDMC read | Result |
 |---|---|---|---|---|
+| 0.1.0 | 2026-12-17 | 2026-01-21 (8320209) | 6.1.2 | 2 rule findings (E07 main-thread wait, R03 netLog text) and 16 review findings fixed, each with a test; 1 accepted (plugin_stop waits up to 2 s) |
