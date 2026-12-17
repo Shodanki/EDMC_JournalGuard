@@ -147,7 +147,23 @@ class TestReport(unittest.TestCase):
             "netlog": {"counts": {"first_packet": 12}, "max_stall_s": 28.5}, "edmc_delivered_after": True})
         text = report.ticket_text(rec)
         self.assertIn("12 server stalls", text)
+        self.assertIn("between 30 minutes before and 5 minutes after", text)
         self.assertNotIn("EDMC passed on no further", text)
+
+    def test_ticket_says_only_what_the_events_show(self):
+        """Review 7: "no Commander, LoadGame or Continued" only when the first events show it."""
+        inc = incident(self.tmp)
+        rows = [{"timestamp": "2026-12-12T18:43:40Z", "event": e} for e in ("Fileheader", "Music", "FSDJump")]
+        inc["first_events"] = rows
+        self.assertIn("with no Commander, LoadGame or Continued", report.ticket_text(report.record(inc, self.tmp,
+                                                                                                   {}, {})))
+        inc["first_events"] = rows[:1] + [{"timestamp": "2026-12-12T18:43:41Z", "event": "LoadGame"}]
+        text = report.ticket_text(report.record(inc, self.tmp, {}, {}))
+        self.assertNotIn("with no Commander", text)
+        self.assertIn("followed by a normal session start (LoadGame)", text)
+        inc["first_events"] = []
+        text = report.ticket_text(report.record(inc, self.tmp, {}, {}))
+        self.assertNotIn("followed", text)
 
 
 if __name__ == "__main__":

@@ -72,8 +72,7 @@ def ticket_text(rec: Dict[str, Any]) -> str:
     parts = [
         "On %s the game restarted the current journal file `%s` under the same name." % (
             (new.get("timestamp") or "?").replace("T", " ").replace("Z", " UTC"), rec.get("file")),
-        "The file now begins with a new Fileheader (part %s), followed directly by gameplay events "
-        "with no Commander, LoadGame or Continued." % (new.get("part") or "?"),
+        "The file now begins with a new Fileheader (part %s)%s." % (new.get("part") or "?", _after_header(rec)),
         "Everything written to it before - %d events since %s, about %s minutes - was gone from disk." % (
             rec.get("lost_events") or 0, (old.get("timestamp") or "?").replace("T", " ").replace("Z", " UTC"),
             "?" if lost is None else "%.0f" % lost),
@@ -85,8 +84,23 @@ def ticket_text(rec: Dict[str, Any]) -> str:
     net = rec.get("netlog") or {}
     if net.get("counts", {}).get("first_packet"):
         parts.append("The netLog shows %d server stalls (\"First packet received ... for a while\", up to %.1f s) "
-                     "in the 30 minutes before." % (net["counts"]["first_packet"], net.get("max_stall_s") or 0))
+                     "between 30 minutes before and 5 minutes after." % (net["counts"]["first_packet"],
+                                                                         net.get("max_stall_s") or 0))
     return " ".join(parts)
+
+
+SESSION_START = ("Commander", "LoadGame", "Continued")
+
+
+def _after_header(rec: Dict[str, Any]) -> str:
+    """What the first events after the new Fileheader show - only what they show."""
+    names = [r.get("event") for r in rec.get("first_events") or [] if r.get("event") != "Fileheader"]
+    if not names:
+        return ""
+    for name in SESSION_START:
+        if name in names:
+            return ", followed by a normal session start (%s)" % name
+    return ", followed directly by gameplay events with no Commander, LoadGame or Continued"
 
 
 def _events(rows: List[Dict[str, Any]]) -> List[str]:
