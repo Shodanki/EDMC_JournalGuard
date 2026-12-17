@@ -134,7 +134,7 @@ def _netlog_lines(net: Optional[Dict[str, Any]]) -> List[str]:
         return ["## netLog", "", "Not read (switched off in the settings).", ""]
     rows = ["| %s | %d | %s | %s |" % (k, n, net.get("first", {}).get(k, "-"), net.get("last", {}).get(k, "-"))
             for k, n in sorted(net.get("counts", {}).items())]
-    return (["## netLog (%s to %s, redacted)" % tuple(net.get("window") or ("?", "?")), "",
+    return (["## netLog (%s to %s, times and kinds only)" % tuple(net.get("window") or ("?", "?")), "",
              "Files: %s" % (", ".join(net.get("files") or []) or "none found"),
              "Longest server stall: %s s" % net.get("max_stall_s"), "",
              "| Pattern | Count | First | Last |", "|---|---|---|---|"] + rows + [""]

@@ -6,9 +6,9 @@
 """The game's connection log (netLog) around a rewrite - only if the commander switches it on.
 
 Only lines that match a fixed list of connection patterns are counted, and only in a
-window around the rewrite. The netLog carries IP addresses, server and account IDs:
-every line kept as a sample goes through ``redact`` first, and nothing else of the file
-leaves this module. The folder is only read.
+window around the rewrite. The netLog carries IP addresses, server and account IDs, so
+no text of it leaves this module: a sample line is only the time, the pattern's name and
+the stall seconds. The folder is only read.
 
 netLog lines look like ``{16:43:47GMT 174.959s} First packet received ... (23.9s)``: a
 time of day in UTC. The date comes from the file name (local start time).
@@ -31,20 +31,6 @@ PATTERNS: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
     ("machines_overdue", re.compile(r"machines overdue")),
 )
 SAMPLE_MAX = 10
-_REDACT = (
-    (re.compile(r'"CommanderName"\s*:\s*"[^"]*"'), '"CommanderName":"<removed>"'),
-    (re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b"), "<removed>"),
-    (re.compile(r"\[?\b[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){2,7}\b\]?(?::\d+)?"), "<removed>"),
-    (re.compile(r"EDServer#\d+"), "EDServer#<removed>"),
-    (re.compile(r"\b\d{9,}\b"), "<removed>"),
-)
-
-
-def redact(line: str) -> str:
-    """The line without IP addresses, ports, server numbers, long IDs and commander names."""
-    for pat, repl in _REDACT:
-        line = pat.sub(repl, line)
-    return line
 
 
 def name_start_utc(name: str) -> Optional[datetime]:
@@ -79,7 +65,7 @@ def _iso(t: datetime) -> str:
 
 
 def extract(log_dir: str, t_utc: float, before: float = 1800, after: float = 300) -> Dict[str, Any]:
-    """Counts, first and last time per pattern, the longest server stall and a redacted sample
+    """Counts, first and last time per pattern, the longest server stall and a sample of times and kinds
     of the netLog lines between ``before`` seconds before and ``after`` seconds after ``t_utc``."""
     lo = datetime.fromtimestamp(t_utc - before, timezone.utc)
     hi = datetime.fromtimestamp(t_utc + after, timezone.utc)
@@ -115,9 +101,11 @@ def _count(out: Dict[str, Any], t: datetime, text: str) -> None:
         out["counts"][key] += 1
         out["first"].setdefault(key, _iso(t))
         out["last"][key] = _iso(t)
+        row = "%s %s" % (_iso(t), key)
         if key == "first_packet":
             stall = float(m.group(1))
             out["max_stall_s"] = max(out["max_stall_s"] or 0.0, stall)
+            row += " %ss" % m.group(1)
         if len(out["sample"]) < SAMPLE_MAX:
-            out["sample"].append("%s %s" % (_iso(t), redact(text)))
+            out["sample"].append(row)       # time, kind, stall - never the line's own text
         return

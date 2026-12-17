@@ -8,7 +8,7 @@
 
 "Keep a running copy of the journal and report rewrites" = "Laufende Kopie des Journals führen und Neuschreiben melden";
 "Journal folder:" = "Journal-Ordner:";
-"Add the game's connection log (netLog) to reports - addresses and IDs are removed" = "Verbindungslog des Spiels (netLog) in die Berichte aufnehmen – Adressen und IDs werden entfernt";
+"Add the game's connection log (netLog) to reports - only times and kinds of connection lines" = "Verbindungslog des Spiels (netLog) in die Berichte aufnehmen – nur Zeit und Art der Verbindungszeilen";
 "netLog folder (the game's Logs folder):" = "netLog-Ordner (der Logs-Ordner des Spiels):";
 "Check my journals now" = "Meine Journals jetzt prüfen";
 "Open data folder" = "Datenordner öffnen";

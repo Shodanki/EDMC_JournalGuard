@@ -39,13 +39,21 @@ class TestStatus(unittest.TestCase):
 class TestNetlog(unittest.TestCase):
     """Window, counts, day rollover and redaction."""
 
-    def test_redact(self):
-        line = ('First packet received from 279851959327810 x 8 [0/2]((10.1.2.3:19364))EDServer#6970 for a while '
-                '(23.9s) [2001:db8::1]:443 {"CommanderName":"Some Cmdr"}')
-        out = netlog.redact(line)
-        for secret in ("10.1.2.3", "19364", "6970", "279851959327810", "2001:db8::1", "Some Cmdr"):
-            self.assertNotIn(secret, out)
-        self.assertIn("for a while (23.9s)", out)
+    def test_sample_keeps_no_netlog_text(self):
+        """Review 3: a sample line is time, kind and stall only - no text of the netLog line, whatever it holds."""
+        out = {"counts": {k: 0 for k, _ in netlog.PATTERNS}, "first": {}, "last": {}, "max_stall_s": None,
+               "sample": []}
+        t = datetime(2026, 11, 22, 19, 39, 13, tzinfo=timezone.utc)
+        secrets = ("10.1.2.3", "19364", "6970", "279851959327810", "2001:db8::1", "Some Cmdr", "5f2b9c0e",
+                   "0xDEADBEEF12345678", "F1234567", "12345678", "token=abc")
+        netlog._count(out, t, 'First packet received from 279851959327810 x 8 ((10.1.2.3:19364))EDServer#6970 '
+                              'for a while (23.9s) [2001:db8::1]:443 {"CommanderName":"Some Cmdr"} session=5f2b9c0e')
+        netlog._count(out, t, "Webserver request failed: https://x.example/api?token=abc&cmdr=F1234567 "
+                              "0xDEADBEEF12345678 user 12345678")
+        self.assertEqual(out["sample"], ["2026-11-22T19:39:13Z first_packet 23.9s",
+                                         "2026-11-22T19:39:13Z webserver_failed"])
+        for secret in secrets:
+            self.assertFalse(any(secret in s for s in out["sample"]), secret)
 
     def test_extract(self):
         tmp = tempfile.mkdtemp()

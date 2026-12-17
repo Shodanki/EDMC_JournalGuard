@@ -80,7 +80,7 @@ The **Journal Guard** tab in EDMC's settings:
   - `Webserver request failed`;
   - `machines overdue`.
 
-  At most 10 sample lines are kept, with IP addresses, ports, server numbers, numbers of 9 or more digits and commander names replaced by `<removed>`. Never post a netLog itself in public.
+  The report gets only counts, times, the kind of each line and the stall seconds, plus at most 10 sample rows of the same (time and kind). No text of a netLog line reaches a report, so no address or ID can. Never post a netLog itself in public.
 - Nothing is sent anywhere. The plugin has no network code.
 
 ## Reporting it to Frontier
@@ -109,7 +109,7 @@ It prints the Markdown table and changes nothing.
 | `guard.py` | the running copy, rewrite detection and rescue |
 | `worker.py` | the worker thread, reports and their follow-up |
 | `report.py` | incident report (JSON and Markdown) |
-| `netlog.py` | netLog lines around a rewrite, redacted |
+| `netlog.py` | netLog counts around a rewrite (times and kinds only) |
 | `status.py` | Status.json flags by name |
 | `scan.py` | the check of old journals, also as a script |
 | `prefs.py`, `settings.py` | the settings tab and its `journalguard_*` keys |

@@ -63,7 +63,7 @@ Every **second release** (the first one too) is audited before its release commi
 2. Check every rule of the matrix: by its test, and by hand where it says *audit*.
 3. Security by hand:
    - every file writer stays below `data/`;
-   - the netLog redaction;
+   - that no netLog text reaches a report;
    - thread start and stop;
    - what a report holds.
 4. Fix every confirmed finding with its own commit and test.
@@ -86,7 +86,7 @@ Every **second release** (the first one too) is audited before its release commi
 | E11 | ZIP of the plugin folder, run-time files only, no `.pyc` | `tests/test_repo.py`, audit (list the ZIP) |
 | R01 | Read only, nothing to the game, no network, no processes | `tests/test_repo.py`, audit |
 | R02 | Files read and written only where section 3 says | `tests/test_guard.py`, audit |
-| R03 | netLog data only redacted, only when switched on | `tests/test_report.py`, audit |
+| R03 | netLog: only times, kinds and stall seconds, only when switched on | `tests/test_report.py`, audit |
 | R04 | MPL-2.0 header everywhere, no Exhibit B | `tests/test_repo.py` |
 | R05 | flake8, complexity 15, docstrings | CI, `tests/test_repo.py` |
 | R06 | Every fix with a test | audit |

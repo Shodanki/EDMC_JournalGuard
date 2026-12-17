@@ -47,7 +47,7 @@ class Prefs:
         nb.Checkbutton(frame, text=tl("Keep a running copy of the journal and report rewrites"),
                        variable=self.enabled).grid(row=row, column=0, columnspan=3, sticky=tk.W, padx=PAD)
         row = self._folder_row(frame, row + 1, tl("Journal folder:"), self.journal_dir)
-        text = tl("Add the game's connection log (netLog) to reports - addresses and IDs are removed")
+        text = tl("Add the game's connection log (netLog) to reports - only times and kinds of connection lines")
         nb.Checkbutton(frame, text=text, variable=self.netlog).grid(row=row, column=0, columnspan=3, sticky=tk.W,
                                                                     padx=PAD, pady=(PAD, 0))
         row = self._folder_row(frame, row + 1, tl("netLog folder (the game's Logs folder):"), self.netlog_dir)
