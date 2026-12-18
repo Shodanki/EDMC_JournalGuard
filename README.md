@@ -51,7 +51,7 @@ Frontier confirms an issue once ten players report it. If it happens to you, you
 ## Install
 
 1. In EDMC: **File > Settings > Plugins > Open** opens the plugins folder.
-2. Unzip the release ZIP there, so that the folder `JournalGuard` holds `load.py`.
+2. Download the newest `JournalGuard-v<version>.zip` from the [Releases page](https://github.com/Shodanki/EDMC_JournalGuard/releases) and unzip it there, so that the folder `JournalGuard` holds `load.py`.
 3. Restart EDMC.
 
 Python 3.13 standard library only; nothing else to install. Built for EDMC 6.x (Windows and Linux).
@@ -89,6 +89,7 @@ The **Journal Guard** tab in EDMC's settings:
 2. Search [Frontier's issue tracker](https://issues.frontierstore.net) for "journal rewritten". If an issue exists, add a **Can reproduce** with the report's paragraph *For the ticket*. If not, file a new one.
 3. Attach the rescued file only if you are fine with your commander name and places in it.
 4. Run *Check my journals now* and add the table: it shows how often it happened before.
+5. If you like, share the facts here too: [Journal rewrite seen](https://github.com/Shodanki/EDMC_JournalGuard/issues/new?template=rewrite_report.md). It asks for times and counts only, no personal data.
 
 ## Without EDMC
 
@@ -119,6 +120,7 @@ It prints the Markdown table and changes nothing.
 
 ## Contributing, licence, AI
 
+- Repository, releases and issues: <https://github.com/Shodanki/EDMC_JournalGuard>.
 - Rules for changes, the EDMC plugin rules and the audit are in [CONTRIBUTING.md](CONTRIBUTING.md); security reports go as described in [SECURITY.md](SECURITY.md); changes per version are in [CHANGELOG.md](CHANGELOG.md).
 - Licence: [Mozilla Public License 2.0](LICENSE), compatible with EDMC's GPL-2.0-or-later.
 - AI disclosure: Journal Guard is written with the help of an AI assistant and reviewed by its author. The plugin itself contains no AI. See [AI_TRANSPARENCY.md](AI_TRANSPARENCY.md).

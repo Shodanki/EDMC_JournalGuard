@@ -9,7 +9,7 @@ Copyright (c) 2026 Shodanki
 
 Versions follow [SemVer](https://semver.org): fixes raise the patch version, features the minor version.
 
-## 0.1.0 - unreleased
+## 0.1.0 - 2026-12-18
 
 First version:
 - running copy of the journal in `data/shadow/`;

@@ -100,6 +100,15 @@ class TestRepo(unittest.TestCase):
             if name != "__init__.py":
                 self.assertIn("`%s`" % name, readme, "README files table: %s" % name)
 
+    def test_readme_points_to_the_repository(self):
+        """0.1.0 release: the install step names where the ZIP comes from, and the issue link
+        uses the template that is really in the repository."""
+        readme = read(os.path.join(ROOT, "README.md"))
+        repo = "https://github.com/Shodanki/EDMC_JournalGuard"
+        self.assertIn("(%s/releases)" % repo, readme)
+        for template in re.findall(re.escape(repo) + r"/issues/new\?template=([\w.-]+)", readme):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, ".github", "ISSUE_TEMPLATE", template)), template)
+
 
 if __name__ == "__main__":
     unittest.main()
